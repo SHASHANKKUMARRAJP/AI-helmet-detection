@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Helmet Detection Hub</title>
+  
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Orbitron:wght@500;700;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+  <!-- TensorFlow.js and COCO-SSD -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+
+  <style>
+    :root {
+      --bg-darker: #080c14;
+      --bg-dark: #0f172a;
+      --bg-panel: rgba(30, 41, 59, 0.45);
+      --border-color: rgba(0, 212, 255, 0.15);
+      --border-hover: rgba(0, 212, 255, 0.4);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      
+      --cyan-neon: #00d4ff;
+      --green-neon: #00ff88;
+      --red-neon: #ff3366;
+      --yellow-neon: #ffd700;
+      
+      --glow-cyan: 0 0 15px rgba(0, 212, 255, 0.35);
+      --glow-green: 0 0 15px rgba(0, 255, 136, 0.35);
+      --glow-red: 0 0 15px rgba(255, 51, 102, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-darker);
+      color: var(--text-main);
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Grid Background Effect */
+    .grid-bg {
+      position: fixed;
+      inset: 0;
+      background-image: 
+        linear-gradient(rgba(0, 212, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 212, 255, 0.03) 1px, transparent 1px);
+      background-size: 30px 30px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Glow Orbs */
+    .glow-orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(120px);
+      opacity: 0.15;
+      pointer-events: none;
+      z-index: 0;
+    }
+    .orb-1 {
+      top: 10%;
+      left: 10%;
+      width: 400px;
+      height: 400px;
+      background: var(--cyan-neon);
+    }
+    .orb-2 {
+      bottom: 10%;
+      right: 10%;
+      width: 500px;
+      height: 500px;
+      background: var(--red-neon);
+    }
+
+    /* Layout */
+    .container {
+      position: relative;
+      z-index: 10;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 2rem 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+      flex: 1;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: justify;
+      border-bottom: 1px solid var(--border-color);
+      padding-bottom: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .header-logo {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .logo-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 100px;
+      background: rgba(0, 212, 255, 0.08);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      width: fit-content;
+    }
+
+    .logo-badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--cyan-neon);
+      box-shadow: 0 0 8px var(--cyan-neon);
+      animation: pulse 2s infinite;
+    }
+
+    .logo-badge-text {
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--cyan-neon);
+    }
+
+    h1 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #ffffff 30%, var(--cyan-neon));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      margin-top: 0.25rem;
+    }
+
+    /* Grid Workspace */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 1024px) {
+      .dashboard-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Camera Panel */
+    .viewport-card {
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+      position: relative;
+    }
+
+    .viewport-header {
+      padding: 1rem 1.5rem;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 23, 42, 0.3);
+    }
+
+    .viewport-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--cyan-neon);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .viewport-status {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .status-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #475569;
+    }
+
+    .status-indicator.running {
+      background: var(--green-neon);
+      box-shadow: 0 0 10px var(--green-neon);
+    }
+
+    .status-indicator.loading {
+      background: var(--yellow-neon);
+      box-shadow: 0 0 10px var(--yellow-neon);
+      animation: pulse 1s infinite;
+    }
+
+    .status-indicator.error {
+      background: var(--red-neon);
+      box-shadow: 0 0 10px var(--red-neon);
+    }
+
+    /* Media/Camera Feed Area */
+    .feed-container {
+      position: relative;
+      aspect-ratio: 16/9;
+      width: 100%;
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    video {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      transform: scaleX(-1); /* Default mirrored style */
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+    }
+
+    .placeholder-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 1rem;
+      z-index: 1;
+      padding: 2rem;
+      text-align: center;
+      transition: opacity 0.3s ease;
+    }
+
+    .placeholder-icon {
+      width: 64px;
+      height: 64px;
+      color: var(--cyan-neon);
+      opacity: 0.4;
+      animation: float 4s ease-in-out infinite;
+    }
+
+    .placeholder-text {
+      max-width: 400px;
+      color: var(--text-muted);
+      font-size: 0.95rem;
+    }
+
+    /* Controls HUD */
+    .controls-panel {
+      padding: 1.25rem 1.5rem;
+      background: rgba(15, 23, 42, 0.4);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 0.75rem;
+    }
+
+    button {
+      background: rgba(0, 212, 255, 0.06);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 0.6rem 1.2rem;
+      font-family: 'Inter', sans-serif;
+      font-weight: 500;
+      font-size: 0.85rem;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    button:hover:not(:disabled) {
+      background: rgba(0, 212, 255, 0.15);
+      border-color: var(--cyan-neon);
+      box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
+      transform: translateY(-1px);
+    }
+
+    button:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    button.btn-primary {
+      background: linear-gradient(135deg, rgba(0, 212, 255, 0.2), rgba(0, 212, 255, 0.05));
+      border: 1px solid var(--cyan-neon);
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 4px 15px rgba(0, 212, 255, 0.15);
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, rgba(0, 212, 255, 0.35), rgba(0, 212, 255, 0.15));
+      box-shadow: 0 0 20px rgba(0, 212, 255, 0.4);
+    }
+
+    button.btn-danger {
+      background: rgba(255, 51, 102, 0.08);
+      border: 1px solid rgba(255, 51, 102, 0.3);
+      color: #ffb3c6;
+    }
+
+    button.btn-danger:hover:not(:disabled) {
+      background: rgba(255, 51, 102, 0.2);
+      border-color: var(--red-neon);
+      box-shadow: 0 0 15px rgba(255, 51, 102, 0.35);
+    }
+
+    .hud-switch {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .hud-switch input {
+      display: none;
+    }
+
+    .switch-bg {
+      width: 42px;
+      height: 22px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border-color);
+      border-radius: 100px;
+      position: relative;
+      transition: all 0.3s;
+    }
+
+    .switch-bg::after {
+      content: '';
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      top: 3px;
+      left: 3px;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .hud-switch input:checked + .switch-bg {
+      background: rgba(0, 212, 255, 0.15);
+      border-color: var(--cyan-neon);
+    }
+
+    .hud-switch input:checked + .switch-bg::after {
+      left: 23px;
+      background: var(--cyan-neon);
+      box-shadow: 0 0 8px var(--cyan-neon);
+    }
+
+    .switch-label {
+      font-size: 0.8rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      transition: color 0.3s;
+    }
+
+    .hud-switch input:checked ~ .switch-label {
+      color: var(--text-main);
+    }
+
+    /* Right Sidebar Panels */
+    .sidebar-panels {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .panel-card {
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 1.5rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+    }
+
+    .panel-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+      padding-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: justify;
+    }
+
+    /* Stats Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+    }
+
+    .stat-box {
+      background: rgba(15, 23, 42, 0.3);
+      border: 1px solid rgba(255, 255, 255, 0.03);
+      padding: 1rem 0.75rem;
+      border-radius: 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      transition: all 0.3s;
+    }
+
+    .stat-box:hover {
+      border-color: var(--border-color);
+      background: rgba(15, 23, 42, 0.45);
+    }
+
+    .stat-value {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.6rem;
+      font-weight: 700;
+    }
+
+    .stat-value.cyan { color: var(--cyan-neon); text-shadow: 0 0 10px rgba(0, 212, 255, 0.15); }
+    .stat-value.green { color: var(--green-neon); text-shadow: 0 0 10px rgba(0, 255, 136, 0.15); }
+    .stat-value.red { color: var(--red-neon); text-shadow: 0 0 10px rgba(255, 51, 102, 0.15); }
+
+    .stat-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    /* Terminal/Log */
+    .terminal-logs {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      background: rgba(2, 6, 17, 0.8);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 0.75rem;
+      height: 180px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      scroll-behavior: smooth;
+    }
+
+    .terminal-logs::-webkit-scrollbar {
+      width: 4px;
+    }
+    .terminal-logs::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 10px;
+    }
+
+    .log-line {
+      display: flex;
+      gap: 0.5rem;
+      line-height: 1.4;
+      animation: scanIn 0.3s ease;
+    }
+
+    .log-time {
+      color: var(--cyan-neon);
+      flex-shrink: 0;
+    }
+
+    .log-msg {
+      word-break: break-all;
+    }
+
+    .log-line.violation .log-msg {
+      color: var(--red-neon);
+    }
+    .log-line.success .log-msg {
+      color: var(--green-neon);
+    }
+    .log-line.system .log-msg {
+      color: var(--text-muted);
+    }
+
+    /* Explainer Panel */
+    .explainer-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      font-size: 0.8rem;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+
+    .explainer-step {
+      display: flex;
+      gap: 0.75rem;
+      align-items: flex-start;
+    }
+
+    .step-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(0, 212, 255, 0.12);
+      border: 1px solid var(--cyan-neon);
+      color: var(--cyan-neon);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    /* Animations */
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+
+    @keyframes scanIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Responsive adjustments */
+    @media (max-width: 640px) {
+      .controls-panel {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .btn-group {
+        justify-content: space-between;
+      }
+    }
+
+    /* View Transitions */
+    .view-active {
+      display: flex;
+      flex-direction: column;
+      gap: 2.5rem;
+      animation: fadeIn 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    }
+    
+    .view-hidden {
+      display: none !important;
+    }
+
+    /* Hero Section */
+    .hero-section {
+      text-align: center;
+      padding: 3.5rem 2rem;
+      background: var(--bg-panel);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid var(--border-color);
+      border-radius: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1.5rem;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .hero-section::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: radial-gradient(circle, rgba(0, 212, 255, 0.05) 0%, transparent 60%);
+      pointer-events: none;
+    }
+
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.35rem 0.9rem;
+      border-radius: 100px;
+      background: rgba(0, 212, 255, 0.08);
+      border: 1px solid rgba(0, 212, 255, 0.2);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--cyan-neon);
+    }
+
+    .hero-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 2.6rem;
+      font-weight: 900;
+      line-height: 1.2;
+      max-width: 800px;
+      background: linear-gradient(135deg, #ffffff 40%, rgba(0, 212, 255, 0.7));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .hero-desc {
+      font-size: 1.1rem;
+      color: var(--text-muted);
+      max-width: 680px;
+      line-height: 1.6;
+    }
+
+    .hero-btn {
+      padding: 0.9rem 2.2rem;
+      font-size: 1rem;
+      border-radius: 12px;
+      margin-top: 1rem;
+    }
+
+    /* Landing Sections */
+    .landing-section {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+
+    .section-title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.3rem;
+      font-weight: 700;
+      color: #ffffff;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .section-title::before {
+      content: '';
+      display: inline-block;
+      width: 4px;
+      height: 18px;
+      background: var(--cyan-neon);
+      box-shadow: var(--glow-cyan);
+      border-radius: 2px;
+    }
+
+    /* Features Grid */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.5rem;
+    }
+
+    .feature-card {
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2rem 1.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .feature-card:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-4px);
+      box-shadow: 0 10px 25px rgba(0, 212, 255, 0.1);
+      background: rgba(30, 41, 59, 0.6);
+    }
+
+    .feature-icon-wrapper {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 0.25rem;
+    }
+
+    .feature-card h4 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .feature-card p {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      line-height: 1.6;
+    }
+
+    /* Pipeline Flow */
+    .pipeline-flow {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color);
+      border-radius: 20px;
+      padding: 2.2rem 1.8rem;
+      overflow-x: auto;
+    }
+
+    .pipeline-step {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      min-width: 200px;
+    }
+
+    .pipeline-step-badge {
+      width: fit-content;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.2rem 0.6rem;
+      border-radius: 4px;
+      background: rgba(0, 212, 255, 0.12);
+      border: 1px solid var(--border-color);
+      color: var(--cyan-neon);
+    }
+
+    .pipeline-step h5 {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .pipeline-step p {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .pipeline-step-arrow {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 0.5rem;
+      flex-shrink: 0;
+    }
+
+    #backHomeBtn {
+      background: transparent !important;
+      border: 1px solid transparent !important;
+      color: var(--text-muted) !important;
+      padding: 0.3rem !important;
+      border-radius: 6px !important;
+      cursor: pointer;
+      display: inline-flex !important;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s;
+      margin-right: 8px;
+    }
+    #backHomeBtn:hover {
+      color: #ffffff !important;
+      background: rgba(255, 255, 255, 0.08) !important;
+      border-color: rgba(255, 255, 255, 0.15) !important;
+    }
+
+    @media (max-width: 1024px) {
+      .pipeline-flow {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 1.5rem;
+      }
+      .pipeline-step-arrow {
+        transform: rotate(90deg);
+        align-self: center;
+        padding: 0.5rem 0;
+      }
+      .pipeline-step {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="grid-bg"></div>
+  <div class="glow-orb orb-1"></div>
+  <div class="glow-orb orb-2"></div>
+
+  <div class="container">
+    <!-- Header -->
+    <header>
+      <div class="header-logo">
+        <div class="logo-badge">
+          <span class="logo-badge-dot"></span>
+          <span class="logo-badge-text">Neural Network HUD</span>
+        </div>
+        <h1>AI HELMET DETECTION</h1>
+        <p class="subtitle">Real-time rider safety detection in your browser</p>
+      </div>
+    </header>
+
+    <!-- Landing Page View -->
+    <div id="landingView" class="view-active">
+      <!-- Hero Section -->
+      <section class="hero-section">
+        <div class="hero-badge">
+          <span class="logo-badge-dot"></span>
+          <span>Next-Gen Safety Scanner</span>
+        </div>
+        <h2 class="hero-title">Protecting Lives with AI-Powered Helmet Detection</h2>
+        <p class="hero-desc">An ultra-lightweight, client-side neural network system designed to automatically scan and verify rider safety compliance in real-time directly inside your browser.</p>
+        <button class="btn-primary hero-btn" id="launchScannerBtn">
+          <span>Launch Scanner Console</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-left: 6px; vertical-align: middle;">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
+        </button>
+      </section>
+
+      <!-- Features Section -->
+      <section class="landing-section">
+        <h3 class="section-title">Core Technology Features</h3>
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon-wrapper">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--cyan-neon)" stroke-width="2">
+                <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>
+                <line x1="8" y1="21" x2="16" y2="21"/>
+                <line x1="12" y1="17" x2="12" y2="21"/>
+              </svg>
+            </div>
+            <h4>Run Safely in Browser</h4>
+            <p>The AI runs completely inside your web browser. Your camera feed is never uploaded to any server, keeping your data private and secure.</p>
+          </div>
+          
+          <div class="feature-card">
+            <div class="feature-icon-wrapper">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--green-neon)" stroke-width="2">
+                <circle cx="12" cy="12" r="10"/>
+                <polyline points="12 6 12 12 16 14"/>
+              </svg>
+            </div>
+            <h4>Track Individual Riders</h4>
+            <p>The system assigns a unique number to each rider. This tracks them across frames and prevents double-counting the same person.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon-wrapper">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--red-neon)" stroke-width="2">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
+              </svg>
+            </div>
+            <h4>Smart Helmet Detection</h4>
+            <p>By automatically focusing on the head area and filtering out hair and skin colors, the system quickly checks if a helmet is worn.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon-wrapper">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--yellow-neon)" stroke-width="2">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <line x1="9" y1="9" x2="15" y2="15"/>
+                <line x1="15" y1="9" x2="9" y2="15"/>
+              </svg>
+            </div>
+            <h4>Live Alert Dashboard</h4>
+            <p>Features a cyberpunk dashboard with real-time logs, audible warning alarms, and buttons to capture photo snapshots instantly.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- How it Works Section -->
+      <section class="landing-section">
+        <h3 class="section-title">How Does It Work?</h3>
+        <div class="pipeline-flow">
+          <div class="pipeline-step">
+            <div class="pipeline-step-badge">Step 1</div>
+            <h5 style="margin-top: 0.5rem;">Find Riders</h5>
+            <p>The AI loads a smart object detector (COCO-SSD) to scan the video feed and find the location coordinates for every person in the frame.</p>
+          </div>
+
+          <div class="pipeline-step-arrow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--border-hover)" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-badge">Step 2</div>
+            <h5 style="margin-top: 0.5rem;">Locate the Head</h5>
+            <p>For each person found, the system crops the top 32% of their outline to isolate the exact area where a safety helmet would be worn.</p>
+          </div>
+
+          <div class="pipeline-step-arrow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--border-hover)" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-badge">Step 3</div>
+            <h5 style="margin-top: 0.5rem;">Check for Helmet</h5>
+            <p>It samples pixels in the head region and filters out skin and hair tones. If it finds bright, colorful, or high-contrast items, it detects a helmet.</p>
+          </div>
+
+          <div class="pipeline-step-arrow">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--border-hover)" stroke-width="2">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </div>
+
+          <div class="pipeline-step">
+            <div class="pipeline-step-badge">Step 4</div>
+            <h5 style="margin-top: 0.5rem;">Track & Log Stats</h5>
+            <p>Each rider gets a unique tracking ID. If they stay in frame for 3 scans, their helmet compliance status is permanently recorded in the logs.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Live Scanner View -->
+    <div id="scannerView" class="view-hidden">
+      <!-- Dashboard Grid -->
+      <div class="dashboard-grid">
+        
+        <!-- Left: Camera Viewport -->
+        <div class="viewport-card">
+          <div class="viewport-header">
+            <div class="viewport-title">
+              <button id="backHomeBtn" title="Back to Hub Home">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <line x1="19" y1="12" x2="5" y2="12"/>
+                  <polyline points="12 19 5 12 12 5"/>
+                </svg>
+              </button>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-right: 4px;">
+                <path d="M23 7a2 2 0 0 0-2-2h-3L16.2 3A2 2 0 0 0 14.8 2H9.2a2 2 0 0 0-1.4 1L6 5H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V7Z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              Live Monitor Feed
+            </div>
+            <div class="viewport-status">
+              <span class="status-indicator" id="statusDot"></span>
+              <span id="statusText">System Idle</span>
+            </div>
+          </div>
+
+          <!-- Feed Container -->
+          <div class="feed-container">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="overlay"></canvas>
+            
+            <div class="placeholder-overlay" id="placeholder">
+              <svg class="placeholder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M23 7a2 2 0 0 0-2-2h-3L16.2 3A2 2 0 0 0 14.8 2H9.2a2 2 0 0 0-1.4 1L6 5H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V7Z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+              <h3>Camera Stream Suspended</h3>
+              <p class="placeholder-text">Click 'Start Detection' below. The application will request camera permissions and load the COCO-SSD object detection neural network directly in your browser.</p>
+            </div>
+          </div>
+
+          <!-- Controls HUD -->
+          <div class="controls-panel">
+            <div class="btn-group">
+              <button class="btn-primary" id="startBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polygon points="5 3 19 12 5 21 5 3"/>
+                </svg>
+                Start Detection
+              </button>
+              <button class="btn-danger" id="stopBtn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                </svg>
+                Stop
+              </button>
+            </div>
+
+            <div class="btn-group">
+              <button id="flipBtn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/>
+                </svg>
+                Switch Lens
+              </button>
+              <button id="snapBtn" disabled>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>
+                </svg>
+                Capture
+              </button>
+            </div>
+
+            <label class="hud-switch">
+              <input type="checkbox" id="soundToggle" checked>
+              <span class="switch-bg"></span>
+              <span class="switch-label">Audio Warnings</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Right: Stats & Logs Panels -->
+        <div class="sidebar-panels">
+          
+          <!-- Stats Card -->
+          <div class="panel-card">
+            <div class="panel-title">
+              <span>Operational Telemetry</span>
+              <span style="font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; color: var(--cyan-neon);" id="fpsDisplay">0 FPS</span>
+            </div>
+            <div class="stats-grid">
+              <div class="stat-box">
+                <span class="stat-value cyan" id="activeTrackers">0</span>
+                <span class="stat-label">Active Riders</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value red" id="violationCount">0</span>
+                <span class="stat-label">Violations</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value green" id="compliantCount">0</span>
+                <span class="stat-label">Compliant</span>
+              </div>
+              <div class="stat-box">
+                <span class="stat-value cyan" id="sessionCount">0</span>
+                <span class="stat-label">Session Total</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Terminal Logs Card -->
+          <div class="panel-card">
+            <div class="panel-title">System Activity Log</div>
+            <div class="terminal-logs" id="terminalLogs">
+              <div class="log-line system">
+                <span class="log-time">[00:00:00]</span>
+                <span class="log-msg">System standing by. Awaiting user initialization...</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Heuristics Card -->
+          <div class="panel-card">
+            <div class="panel-title">How the AI Works</div>
+            <div class="explainer-list">
+              <div class="explainer-step">
+                <span class="step-num">1</span>
+                <div>
+                  <strong>Find Riders:</strong> The system loads a smart detector (COCO-SSD) to scan and find the coordinates of every person.
+                </div>
+              </div>
+              <div class="explainer-step">
+                <span class="step-num">2</span>
+                <div>
+                  <strong>Locate the Head:</strong> It extracts the top 32% of the person's bounding box to isolate the head/helmet area.
+                </div>
+              </div>
+              <div class="explainer-step">
+                <span class="step-num">3</span>
+                <div>
+                  <strong>Check for Helmet:</strong> It samples pixels, filters out skin/hair tones, and looks for bright, highly-saturated, or high-contrast objects.
+                </div>
+              </div>
+              <div class="explainer-step">
+                <span class="step-num">4</span>
+                <div>
+                  <strong>Track & Log Stats:</strong> Riders get unique tracking IDs. If they stay in frame for 3 scans, their helmet compliance is logged permanently.
+                </div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ─── Setup and States ────────────────────────────────────────────────────────
+    const video = document.getElementById('webcam');
+    const canvas = document.getElementById('overlay');
+    const ctx = canvas.getContext('2d');
+    
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const snapBtn = document.getElementById('snapBtn');
+    const soundToggle = document.getElementById('soundToggle');
+    
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const placeholder = document.getElementById('placeholder');
+    const terminalLogs = document.getElementById('terminalLogs');
+    const fpsDisplay = document.getElementById('fpsDisplay');
+    
+    const activeTrackers = document.getElementById('activeTrackers');
+    const violationCountDisp = document.getElementById('violationCount');
+    const compliantCountDisp = document.getElementById('compliantCount');
+    const sessionCountDisp = document.getElementById('sessionCount');
+    
+    // View element selectors
+    const landingView = document.getElementById('landingView');
+    const scannerView = document.getElementById('scannerView');
+    const launchScannerBtn = document.getElementById('launchScannerBtn');
+    const backHomeBtn = document.getElementById('backHomeBtn');
+
+    let model = null;
+    let stream = null;
+    let animId = null;
+    let facingMode = 'user';
+    let isRunning = false;
+    
+    // Telemetry counters
+    let countActive = 0;
+    let countViolations = 0;
+    let countCompliant = 0;
+    let countSession = 0;
+    
+    // Object Tracking variables
+    let trackedObjects = [];
+    let nextTrackId = 1;
+    const TRACK_EXPIRY_MS = 1500;
+    const MATCH_DISTANCE_THRESHOLD = 150;
+    
+    // FPS Tracker
+    let frameCount = 0;
+    let lastFpsTime = Date.now();
+    let tickCount = 0;
+    let currentDetections = [];
+    
+    // Audio Context for Beeps
+    let audioCtx = null;
+
+    // ─── Logging Helpers ─────────────────────────────────────────────────────────
+    function addLog(msg, type = 'system') {
+      const timeStr = new Date().toLocaleTimeString();
+      const line = document.createElement('div');
+      line.className = `log-line ${type}`;
+      
+      const timeSpan = document.createElement('span');
+      timeSpan.className = 'log-time';
+      timeSpan.textContent = `[${timeStr}]`;
+      
+      const msgSpan = document.createElement('span');
+      msgSpan.className = 'log-msg';
+      msgSpan.textContent = msg;
+      
+      line.appendChild(timeSpan);
+      line.appendChild(msgSpan);
+      
+      terminalLogs.appendChild(line);
+      terminalLogs.scrollTop = terminalLogs.scrollHeight;
+    }
+
+    function setHUDStatus(status, text) {
+      statusDot.className = 'status-indicator ' + status;
+      statusText.textContent = text;
+    }
+
+    // ─── Play Synth Alert Beep ───────────────────────────────────────────────────
+    function triggerAlertSound() {
+      if (!soundToggle.checked) return;
+      try {
+        if (!audioCtx) {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        
+        // Double tone beep (futuristic alarm)
+        const playBeep = (freq, duration, delay) => {
+          setTimeout(() => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            // Low-pass filter to make it sound cleaner/retro-synth
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 1000;
+
+            gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration - 0.02);
+            
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(audioCtx.destination);
+            
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+          }, delay);
+        };
+        
+        playBeep(880, 0.12, 0);
+        playBeep(1200, 0.2, 100);
+      } catch (err) {
+        console.warn('Audio Context alert failed:', err);
+      }
+    }
+
+    // ─── Image Processing: Head Pixel Color/Skin-Tone Heuristics ───────────────
+    function analyseHeadRegion(imageData) {
+      const { data } = imageData;
+      let r = 0, g = 0, b = 0, count = 0;
+      
+      // Sample pixels
+      for (let i = 0; i < data.length; i += 4) {
+        r += data[i];
+        g += data[i + 1];
+        b += data[i + 2];
+        count++;
+      }
+      
+      if (!count) return { hasHelmet: false, confidence: 0.5 };
+      
+      r /= count;
+      g /= count;
+      b /= count;
+      
+      // Skin tone approximation: R > 140, G > 100, B < 170, and R > G > B patterns
+      const isSkinTone = r > 140 && g > 100 && b < 170 && r > g && g > b * 0.85;
+      const brightness = (r + g + b) / 3;
+      const saturation = Math.max(r, g, b) - Math.min(r, g, b);
+      
+      // Helmet indicators: high saturation (coloured helmet) or very dark/bright objects on head
+      const hasHelmet = !isSkinTone && (saturation > 28 || brightness < 80 || brightness > 195);
+      const confidence = Math.min(0.55 + saturation / 300 + (hasHelmet ? 0.2 : 0), 0.98);
+      
+      return { 
+        hasHelmet, 
+        confidence: parseFloat(confidence.toFixed(2)) 
+      };
+    }
+
+    // ─── Drawing Box HUD Helper ──────────────────────────────────────────────────
+    function drawBox(ctx, box, label, confidence, color, tick) {
+      const [y1, x1, y2, x2] = box;
+      const w = x2 - x1;
+      const h = y2 - y1;
+      const cs = 14; // Corner size
+      
+      // Translucent panel fill
+      ctx.fillStyle = color + '15';
+      ctx.fillRect(x1, y1, w, h);
+      
+      // Dashed bounding border
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(x1, y1, w, h);
+      ctx.setLineDash([]);
+      
+      // Corner brackets (futuristic HUD)
+      ctx.lineWidth = 3;
+      const corners = [
+        [x1, y1, x1 + cs, y1, x1, y1 + cs], // Top-Left
+        [x2, y1, x2 - cs, y1, x2, y1 + cs], // Top-Right
+        [x1, y2, x1 + cs, y2, x1, y2 - cs], // Bottom-Left
+        [x2, y2, x2 - cs, y2, x2, y2 - cs]  // Bottom-Right
+      ];
+      
+      corners.forEach(([mx, my, lx1, ly1, lx2, ly2]) => {
+        ctx.beginPath();
+        ctx.moveTo(lx1, ly1);
+        ctx.lineTo(mx, my);
+        ctx.lineTo(lx2, ly2);
+        ctx.strokeStyle = color;
+        ctx.stroke();
+      });
+      
+      // Scan line
+      const scanY = y1 + ((tick * 1.5) % h);
+      ctx.beginPath();
+      ctx.moveTo(x1, scanY);
+      ctx.lineTo(x2, scanY);
+      ctx.strokeStyle = color + '40';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      
+      // Label text
+      const labelText = `${label}  ${Math.round(confidence * 100)}%`;
+      ctx.font = 'bold 11px "JetBrains Mono", monospace';
+      const textWidth = ctx.measureText(labelText).width;
+      
+      // Label tab container
+      ctx.fillStyle = color;
+      ctx.fillRect(x1, y1 - 20, textWidth + 14, 20);
+      
+      // Draw text
+      ctx.fillStyle = '#000000';
+      ctx.fillText(labelText, x1 + 7, y1 - 6);
+    }
+
+    // ─── Drawing Global Screen HUD ───────────────────────────────────────────────
+    function drawHUD(ctx, w, h, fps, count, activeViolations) {
+      // Vignette / screen border brackets
+      const cs = 16;
+      ctx.strokeStyle = 'rgba(0, 212, 255, 0.4)';
+      ctx.lineWidth = 2;
+      
+      // Top-Left corner bracket
+      ctx.beginPath(); ctx.moveTo(4, cs); ctx.lineTo(4, 4); ctx.lineTo(cs, 4); ctx.stroke();
+      // Top-Right corner bracket
+      ctx.beginPath(); ctx.moveTo(w - cs, 4); ctx.lineTo(w - 4, 4); ctx.lineTo(w - 4, cs); ctx.stroke();
+      // Bottom-Left corner bracket
+      ctx.beginPath(); ctx.moveTo(4, h - cs); ctx.lineTo(4, h - 4); ctx.lineTo(cs, h - 4); ctx.stroke();
+      // Bottom-Right corner bracket
+      ctx.beginPath(); ctx.moveTo(w - cs, h - 4); ctx.lineTo(w - 4, h - 4); ctx.lineTo(w - 4, h - cs); ctx.stroke();
+      
+      // HUD banner panel
+      ctx.fillStyle = 'rgba(8, 12, 20, 0.65)';
+      ctx.fillRect(0, 0, 240, 56);
+      
+      ctx.fillStyle = 'var(--green-neon)';
+      ctx.font = '900 9px "Orbitron", sans-serif';
+      ctx.fillText('● SYSTEM ACTIVE: INFERENCE ONLINE', 10, 18);
+      
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 10px "JetBrains Mono", monospace';
+      ctx.fillText(`RIDERS COUNTED: ${count}`, 10, 32);
+      
+      if (activeViolations > 0) {
+        ctx.fillStyle = 'var(--red-neon)';
+        ctx.fillText(`WARNING: NO-HELMET DETECTED`, 10, 46);
+      } else {
+        ctx.fillStyle = 'var(--cyan-neon)';
+        ctx.fillText(`STATUS: SAFE compliance`, 10, 46);
+      }
+    }
+
+    // ─── Live Camera & Detection Loop ───────────────────────────────────────────
+    async function detectionLoop() {
+      if (!isRunning) return;
+
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      
+      if (video.readyState >= 2) {
+        // Match canvas dimensions to the video
+        if (canvas.width !== vw || canvas.height !== vh) {
+          canvas.width = vw;
+          canvas.height = vh;
+        }
+
+        tickCount++;
+
+        // Clear and draw mirrored camera frame to canvas
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -vw, 0, vw, vh);
+        ctx.restore();
+
+        // Run object detection inference every other frame for performance
+        if (tickCount % 2 === 0) {
+          try {
+            const rawPredictions = await model.detect(video);
+            
+            // Filter predictions: only look for "person" objects
+            const persons = rawPredictions.filter(p => p.class === 'person' && p.score > 0.4);
+            
+            let tempDetections = [];
+            let frameViolations = 0;
+            let frameCompliant = 0;
+
+            for (const p of persons) {
+              const [bx, by, bw, bh] = p.bbox;
+              
+              // Mirror the box X coordinate to match the mirrored frame
+              const mx = vw - bx - bw;
+
+              // Calculate prospective head bounding coordinates (top 32% of bounding box)
+              const headY = Math.max(0, by);
+              const headH = Math.min(bh * 0.32, vh - headY);
+              const headX = Math.max(0, mx);
+              const headW = Math.min(bw, vw - headX);
+
+              let hasHelmet = false;
+              let confidence = p.score;
+
+              if (headW > 5 && headH > 5) {
+                try {
+                  const headImg = ctx.getImageData(
+                    Math.round(headX), Math.round(headY),
+                    Math.round(headW), Math.round(headH)
+                  );
+                  const heuristic = analyseHeadRegion(headImg);
+                  hasHelmet = heuristic.hasHelmet;
+                  confidence = Math.max(p.score, heuristic.confidence);
+                } catch (e) {
+                  // Fallback for canvas access block
+                }
+              }
+
+              const mirroredBox = [by, mx, by + bh, mx + bw];
+              tempDetections.push({
+                box: mirroredBox,
+                hasHelmet,
+                confidence
+              });
+
+              if (hasHelmet) {
+                frameCompliant++;
+              } else {
+                frameViolations++;
+              }
+            }
+
+            // --- Tracker Update & Matching ---
+            const nowTime = Date.now();
+            const getCenter = (box) => [(box[1] + box[3]) / 2, (box[0] + box[2]) / 2];
+
+            let matchedDetections = new Set();
+            let matchedTracks = new Set();
+
+            // Calculate distances between detections and tracks
+            let pairings = [];
+            for (let i = 0; i < tempDetections.length; i++) {
+              const det = tempDetections[i];
+              const [dcx, dcy] = getCenter(det.box);
+
+              for (let j = 0; j < trackedObjects.length; j++) {
+                const track = trackedObjects[j];
+                const [tcx, tcy] = getCenter(track.box);
+
+                const dist = Math.hypot(dcx - tcx, dcy - tcy);
+                if (dist < MATCH_DISTANCE_THRESHOLD) {
+                  pairings.push({ detIndex: i, trackIndex: j, dist });
+                }
+              }
+            }
+
+            // Greedy matching
+            pairings.sort((a, b) => a.dist - b.dist);
+            for (const pair of pairings) {
+              if (matchedDetections.has(pair.detIndex) || matchedTracks.has(pair.trackIndex)) continue;
+
+              matchedDetections.add(pair.detIndex);
+              matchedTracks.add(pair.trackIndex);
+
+              const det = tempDetections[pair.detIndex];
+              const track = trackedObjects[pair.trackIndex];
+
+              // Update tracked object
+              track.box = det.box;
+              track.confidence = det.confidence;
+              track.lastSeen = nowTime;
+              track.consecutiveFrames++;
+              track.history.push(det.hasHelmet);
+              if (track.history.length > 8) track.history.shift();
+
+              // Heuristic smoothing: if most of history is helmet, then hasHelmet is true
+              const helmetVotes = track.history.filter(h => h).length;
+              track.hasHelmet = helmetVotes >= (track.history.length / 2);
+            }
+
+            // Unmatched detections: start new tracks
+            for (let i = 0; i < tempDetections.length; i++) {
+              if (matchedDetections.has(i)) continue;
+              const det = tempDetections[i];
+              trackedObjects.push({
+                id: nextTrackId++,
+                box: det.box,
+                hasHelmet: det.hasHelmet,
+                confidence: det.confidence,
+                history: [det.hasHelmet],
+                lastSeen: nowTime,
+                consecutiveFrames: 1,
+                logged: false
+              });
+            }
+
+            // Expire old tracks
+            trackedObjects = trackedObjects.filter(t => (nowTime - t.lastSeen) < TRACK_EXPIRY_MS);
+
+            // Log telemetry for stable tracks (seen for at least 3 detection frames)
+            for (const track of trackedObjects) {
+              if (!track.logged && track.consecutiveFrames >= 3) {
+                track.logged = true;
+                countSession++;
+                sessionCountDisp.textContent = countSession;
+
+                if (track.hasHelmet) {
+                  countCompliant++;
+                  compliantCountDisp.textContent = countCompliant;
+                  addLog(`SYSTEM INFO: Rider #${track.id} detected (Compliant - wearing helmet).`, 'success');
+                } else {
+                  countViolations++;
+                  violationCountDisp.textContent = countViolations;
+                  triggerAlertSound();
+                  addLog(`SAFETY WARNING: Rider #${track.id} detected without a helmet!`, 'violation');
+                }
+              }
+            }
+
+            // Sync metrics to display active count (tracks seen in the current frame)
+            const currentActiveTracks = trackedObjects.filter(t => t.lastSeen === nowTime);
+            countActive = currentActiveTracks.length;
+            activeTrackers.textContent = countActive;
+
+            // Map current active tracks for visual drawing
+            currentDetections = currentActiveTracks.map(t => ({
+              id: t.id,
+              box: t.box,
+              hasHelmet: t.hasHelmet,
+              confidence: t.confidence
+            }));
+
+          } catch (err) {
+            console.error('Inference processing failure:', err);
+          }
+        }
+
+        // Draw bounding overlays from sync state
+        let currentViolationsCount = 0;
+        currentDetections.forEach(det => {
+          const color = det.hasHelmet ? 'var(--green-neon)' : 'var(--red-neon)';
+          const label = det.hasHelmet ? `RIDER #${det.id} ✓` : `RIDER #${det.id} ✗`;
+          if (!det.hasHelmet) currentViolationsCount++;
+          drawBox(ctx, det.box, label, det.confidence, color, tickCount);
+        });
+
+        // Draw HUD overlay
+        drawHUD(ctx, vw, vh, fpsDisplay.textContent, countActive, currentViolationsCount);
+        
+        // Update FPS display
+        frameCount++;
+        const now = Date.now();
+        if (now - lastFpsTime >= 1000) {
+          const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+          fpsDisplay.textContent = `${fps} FPS`;
+          frameCount = 0;
+          lastFpsTime = now;
+        }
+      }
+
+      animId = requestAnimationFrame(detectionLoop);
+    }
+
+    // ─── Camera Operations ───────────────────────────────────────────────────────
+    async function startCamera(facing = 'user') {
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+      }
+      
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("Webcam access is blocked on local 'file://' links. Modern browsers only allow camera access under secure contexts (HTTPS or localhost).");
+      }
+      
+      const constraints = {
+        video: {
+          facingMode: { ideal: facing },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      };
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = stream;
+      } catch (camErr) {
+        if (camErr.name === 'NotAllowedError' || camErr.name === 'PermissionDeniedError') {
+          throw new Error("Webcam permission denied. Please allow camera access in your browser settings and try again.");
+        } else {
+          throw new Error(`Webcam access failed: ${camErr.message}`);
+        }
+      }
+      
+      return new Promise((resolve) => {
+        video.onloadedmetadata = () => {
+          video.style.opacity = 1;
+          resolve();
+        };
+      });
+    }
+
+    // ─── Main Action Handlers ────────────────────────────────────────────────────
+    async function initializeSystem() {
+      startBtn.disabled = true;
+      setHUDStatus('loading', 'Loading Model...');
+      addLog('Loading COCO-SSD neural network model...', 'system');
+      
+      // Reset placeholder display in case of retry
+      const placeholderHeader = document.querySelector('#placeholder h3');
+      const placeholderBody = document.querySelector('#placeholder p');
+      placeholderHeader.textContent = "Camera Stream Suspended";
+      placeholderBody.innerHTML = "Click 'Start Detection' below. The application will request camera permissions and load the COCO-SSD object detection neural network directly in your browser.";
+      
+      try {
+        if (!model) {
+          // Initialize model
+          model = await cocoSsd.load({ base: 'mobilenet_v2' });
+          addLog('Neural network architecture loaded successfully.', 'success');
+        }
+        
+        addLog('Requesting webcam access...', 'system');
+        await startCamera(facingMode);
+        addLog('Webcam stream connected.', 'success');
+        
+        placeholder.style.opacity = 0;
+        setTimeout(() => placeholder.style.display = 'none', 300);
+        
+        isRunning = true;
+        setHUDStatus('running', 'Monitoring Live');
+        addLog('Inference loop online. Scanning environment...', 'success');
+        
+        stopBtn.disabled = false;
+        flipBtn.disabled = false;
+        snapBtn.disabled = false;
+        
+        detectionLoop();
+      } catch (err) {
+        console.error('System start failure:', err);
+        setHUDStatus('error', 'Start Error');
+        addLog(`System Error: ${err.message}`, 'violation');
+        
+        // Render setup guidelines on screen
+        placeholderHeader.textContent = "Camera Initialization Blocked";
+        
+        let instructionsHtml = "";
+        if (window.location.protocol === 'file:') {
+          instructionsHtml = `
+            <strong>Reason:</strong> Browser blocked webcam because you opened the page as a local file (<code>file://</code>).<br><br>
+            <strong>How to Fix (Run Local Server):</strong><br>
+            1. Open your terminal in this project folder.<br>
+            2. Run one of these commands to start a local server:<br>
+               &bull; <code style="background:rgba(255,255,255,0.08); padding:2px 6px; border-radius:4px; font-family:monospace; color:var(--cyan-neon)">npx serve</code><br>
+               &bull; <code style="background:rgba(255,255,255,0.08); padding:2px 6px; border-radius:4px; font-family:monospace; color:var(--cyan-neon)">python -m http.server 8000</code><br>
+            3. Open your browser and go to: <a href="http://localhost:8000" target="_blank" style="color:var(--cyan-neon); text-decoration:underline">http://localhost:8000</a> (or the URL shown in terminal).
+          `;
+        } else {
+          instructionsHtml = `
+            <strong>Reason:</strong> ${err.message}<br><br>
+            <strong>Steps to Resolve:</strong><br>
+            1. Click the camera icon in your browser's address bar.<br>
+            2. Change permissions to "Always Allow" camera access.<br>
+            3. Reload the page and click Start again.
+          `;
+        }
+        
+        placeholderBody.innerHTML = instructionsHtml;
+        startBtn.disabled = false;
+      }
+    }
+
+    function shutdownSystem() {
+      isRunning = false;
+      cancelAnimationFrame(animId);
+      
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+      
+      video.srcObject = null;
+      video.style.opacity = 0;
+      
+      placeholder.style.display = 'flex';
+      setTimeout(() => placeholder.style.opacity = 1, 50);
+      
+      // Clear overlay
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Reset counters & tracking state
+      countActive = 0;
+      activeTrackers.textContent = '0';
+      trackedObjects = [];
+      nextTrackId = 1;
+      
+      stopBtn.disabled = true;
+      flipBtn.disabled = true;
+      snapBtn.disabled = true;
+      startBtn.disabled = false;
+      
+      setHUDStatus('idle', 'System Idle');
+      addLog('Webcam stream stopped. Core models standing by.', 'system');
+    }
+
+    async function switchCamera() {
+      facingMode = facingMode === 'user' ? 'environment' : 'user';
+      addLog(`Switching lens lens mode to: ${facingMode === 'user' ? 'Front' : 'Rear'}`, 'system');
+      
+      const wasRunning = isRunning;
+      if (wasRunning) {
+        isRunning = false;
+        cancelAnimationFrame(animId);
+      }
+      
+      try {
+        await startCamera(facingMode);
+        
+        if (wasRunning) {
+          isRunning = true;
+          detectionLoop();
+        }
+        addLog('Lens active.', 'success');
+      } catch (err) {
+        addLog(`Failed to swap camera: ${err.message}`, 'violation');
+      }
+    }
+
+    function takeSnapshot() {
+      if (!canvas) return;
+      
+      // Visual flash effect
+      const flash = document.createElement('div');
+      flash.style.position = 'absolute';
+      flash.style.inset = 0;
+      flash.style.background = '#ffffff';
+      flash.style.opacity = 0.8;
+      flash.style.zIndex = 10;
+      flash.style.transition = 'opacity 0.4s ease';
+      document.querySelector('.feed-container').appendChild(flash);
+      setTimeout(() => {
+        flash.style.opacity = 0;
+        setTimeout(() => flash.remove(), 400);
+      }, 50);
+
+      // Save image
+      const link = document.createElement('a');
+      link.download = `helmet-violation-log-${Date.now()}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      
+      addLog('Webcam frame snapshot exported to local storage.', 'success');
+    }
+
+    // ─── Attach Events ──────────────────────────────────────────────────────────
+    startBtn.addEventListener('click', initializeSystem);
+    stopBtn.addEventListener('click', shutdownSystem);
+    flipBtn.addEventListener('click', switchCamera);
+    snapBtn.addEventListener('click', takeSnapshot);
+    
+    launchScannerBtn.addEventListener('click', () => {
+      landingView.className = 'view-hidden';
+      scannerView.className = 'view-active';
+      initializeSystem();
+    });
+
+    backHomeBtn.addEventListener('click', () => {
+      shutdownSystem();
+      scannerView.className = 'view-hidden';
+      landingView.className = 'view-active';
+    });
+    
+  </script>
+</body>
+</html>
